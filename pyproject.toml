@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tickerlab-local"
+version = "0.1.0"
+description = "Reproducible OHLCV strategy discovery and walk-forward evaluation"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26,<3", "pandas>=2.2,<4", "tzdata>=2024.1; sys_platform == 'win32'"]
+
+[project.optional-dependencies]
+yahoo = ["yfinance>=0.2.54,<2"]
+parquet = ["pyarrow>=15"]
+dev = ["ruff>=0.9"]
+
+[project.scripts]
+tickerlab = "tickerlab.cli:main"
+
+[tool.setuptools]
+packages = ["tickerlab"]
+
+[tool.ruff]
+line-length = 100
