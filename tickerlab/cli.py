@@ -2,28 +2,39 @@
 
 import argparse
 import sys
-from datetime import date
 from pathlib import Path
 
 from . import study
 from .batch import scan
-from .config import PROFILES, Plan
-from .data import demo_bars, read_file, yahoo
-from .trust import windows_ca
+from .config import Plan
+from .data import Schema, demo_bars, load_bars
+from .presets import PROFILES
+from .sources import available
 
 
 def parser():
-    cli = argparse.ArgumentParser(prog="tickerlab", description="Recherche de stratégies OHLCV")
+    cli = argparse.ArgumentParser(prog="tickerlab", description="Recherche sur barres OHLC")
     commands = cli.add_subparsers(dest="action", required=True)
     init = commands.add_parser("init", help="Créer un plan d'étude")
     init.add_argument("folder", type=Path)
     init.add_argument("symbol")
-    init.add_argument("--profile", choices=PROFILES, required=True)
+    init.add_argument("--profile", choices=PROFILES, default="generic")
+    init.add_argument("--instrument", type=Path, help="Fiche de cotation et de frais TOML")
+    commands.add_parser("sources", help="Lister les adaptateurs disponibles")
     prepare = commands.add_parser("prepare", help="Contrôler les données et isoler la réserve")
     prepare.add_argument("folder", type=Path)
-    source = prepare.add_mutually_exclusive_group(required=True)
-    source.add_argument("--file", type=Path, help="Fichier CSV ou Parquet")
-    source.add_argument("--yahoo", action="store_true", help="Barres journalières ajustées")
+    prepare.add_argument("--file", type=Path, help="Fichier de données")
+    source = prepare.add_mutually_exclusive_group()
+    source.add_argument("--source", help="Nom d'un adaptateur installé")
+    source.add_argument(
+        "--yahoo",
+        dest="source",
+        action="store_const",
+        const="yahoo",
+        help="Alias de --source yahoo",
+    )
+    prepare.add_argument("--source-symbol", help="Identifiant exact chez le fournisseur")
+    prepare.add_argument("--mapping", type=Path, help="Format des barres et noms de colonnes TOML")
     prepare.add_argument("--start", help="Premier jour inclus, AAAA-MM-JJ")
     prepare.add_argument("--end", help="Borne de fin exclue, AAAA-MM-JJ")
     prepare.add_argument(
@@ -43,12 +54,15 @@ def parser():
 
 
 def execute(args):
+    if args.action == "sources":
+        print("\n".join(available()))
+        return
     if args.action == "scan":
         print(study.encode(scan(args.folders)))
         return
     folder = args.folder
     if args.action == "init":
-        study.init(folder, args.symbol, args.profile)
+        study.init(folder, args.symbol, args.profile, instrument=args.instrument)
         print("Vérifier plan.toml dans l'étude avant la préparation.")
         return
     if args.action == "demo":
@@ -65,23 +79,16 @@ def execute(args):
         plan = Plan.load(folder)
         if (folder / "snapshot").exists():
             raise ValueError("Instantané déjà créé")
-        if args.yahoo:
-            if not (
-                args.start
-                and args.end
-                and date.fromisoformat(args.start) < date.fromisoformat(args.end) <= date.today()
-            ):
-                raise ValueError(
-                    "Préciser --start et --end, fin exclusive au plus tard aujourd'hui"
-                )
-            with windows_ca(args.windows_ca):
-                bars = yahoo(plan, args.start, args.end)
-            source = f"Yahoo 1d ajusté [{args.start}, {args.end})"
-        else:
-            if args.start or args.end or args.windows_ca:
-                raise ValueError("--start, --end et --windows-ca sont réservés à Yahoo")
-            bars = read_file(args.file, plan)
-            source = "Import " + args.file.suffix[1:].upper()
+        bars, source = load_bars(
+            plan,
+            source=args.source,
+            path=args.file,
+            schema=Schema.load(args.mapping),
+            source_symbol=args.source_symbol,
+            start=args.start,
+            end=args.end,
+            windows_ca=args.windows_ca,
+        )
         meta = study.prepare(folder, bars, source)
         print(study.encode(meta))
         return
@@ -103,6 +110,6 @@ def main():
     except ImportError:
         print("Erreur : dépendance manquante. Vérifier les options installées.", file=sys.stderr)
         sys.exit(2)
-    except (ValueError, RuntimeError) as e:
+    except (ValueError, RuntimeError, TypeError) as e:
         print(f"Erreur : {e}", file=sys.stderr)
         sys.exit(2)

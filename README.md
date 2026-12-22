@@ -4,7 +4,7 @@
 
 Le [guide de confidentialité](SECURITY.md) explique quels fichiers peuvent être publiés, comment activer le contrôle avant commit et ce que vérifie la CI.
 
-Un dépôt Python pour chercher des stratégies sur des barres OHLCV, comparer des tickers et décider si une idée mérite un test final indépendant. Le moteur fonctionne localement. Un assistant comme Codex peut l'utiliser en ligne de commande. Aucune clé de modèle, aucun courtier et aucun serveur à démarrer.
+Un dépôt Python pour chercher des stratégies sur des barres OHLC, comparer des instruments et décider si une idée mérite un test final indépendant. Le volume est facultatif. Le moteur fonctionne localement. Tu choisis l'identifiant de chaque instrument, ses caractéristiques et la source de prix indépendamment.
 
 **Premier réflexe** — Choisis un univers et note ton hypothèse dans la [fiche d'étude](docs/experience.md) avant de regarder les résultats. Un résultat positif peut encore être rejeté.
 
@@ -15,7 +15,8 @@ Python 3.11 ou plus récent. Ouvre PowerShell à la racine du dépôt. Les comma
 ```powershell
 python -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
-& $py -m pip install -e ".[yahoo,parquet]"
+& $py -m pip install -e .
+& $py -m tickerlab sources
 & $py -m tickerlab demo
 & $py -m unittest discover -v
 ```
@@ -24,9 +25,23 @@ La commande `demo` utilise uniquement des données fictives déterministes et af
 
 ## Faire une première recherche
 
-### Actions et ETF
+### N'importe quel instrument
 
 ```powershell
+& $py -m tickerlab init studies/serie1 "VENUE:ACTIF-01"
+# Vérifier la devise, le fuseau, le tick, la quantité et les frais dans le plan
+& $py -m tickerlab prepare studies/serie1 --file data/barres.csv
+& $py -m tickerlab research studies/serie1
+```
+
+Le symbole interne reste stable d'une source à l'autre. Avec un fichier multi-instruments, ajoute `--source-symbol "007"` pour choisir le code exact du fournisseur. Pour réutiliser les mêmes paramètres de marché, ajoute `--instrument data/contrat.toml` à `init`. Les profils sont facultatifs.
+
+Le [guide des sources](docs/sources.md) explique comment mapper les colonnes d'un export, fournir un DataFrame, intégrer une API privée ou installer un adaptateur externe. CSV et JSONL fonctionnent avec l'installation de base. Les adaptateurs Parquet et Yahoo nécessitent leurs dépendances optionnelles.
+
+### Exemple facultatif avec Yahoo
+
+```powershell
+& $py -m pip install -e ".[yahoo]"
 & $py -m tickerlab init studies/AAPL AAPL --profile equity
 & $py -m tickerlab init studies/SPY SPY --profile equity
 ```
@@ -43,16 +58,17 @@ Le téléchargement journalier via [yfinance](https://ranaroussi.github.io/yfina
 
 Pour un seul ticker, utilise `& $py -m tickerlab research studies/AAPL`. Pour une crypto spot, remplace le symbole par `BTC-USD` et le profil par `crypto`. Le ticker peut contenir des caractères spéciaux, le chemin du dossier reste libre.
 
-### NQ, autres futures, FX et données personnelles
+### Exemple facultatif avec Parquet
 
 ```powershell
-& $py -m tickerlab init studies/NQ NQ --profile nq
-# Adapter studies/NQ/plan.toml au fichier et au contrat
-& $py -m tickerlab prepare studies/NQ --file data/NQ_5m.parquet
-& $py -m tickerlab research studies/NQ
+& $py -m pip install -e ".[parquet]"
+& $py -m tickerlab init studies/contrat "EXCHANGE:CONTRACT" --profile future
+# Adapter studies/contrat/plan.toml au fichier et au contrat
+& $py -m tickerlab prepare studies/contrat --file data/contrats.parquet --source-symbol "007"
+& $py -m tickerlab research studies/contrat
 ```
 
-Un fichier par instrument et par fréquence. CSV UTF-8 séparé par des virgules ou Parquet, déjà agrégé, trié, sans doublons. Les prix sont exprimés en unités de cotation. Les colonnes `symbol` ou `ticker`, si présentes, doivent correspondre au plan. `date`, `datetime`, `time` ou `ts_event` peuvent remplacer `timestamp`. Exporter les horodatages numériques en ISO 8601.
+Prépare une série par étude et par fréquence, triée et sans doublons. Les prix sont exprimés en unités de cotation. Les colonnes `symbol` ou `ticker` identifient les instruments. `date`, `datetime`, `time` ou `ts_event` peuvent remplacer `timestamp`. Par défaut, les horodatages sont en ISO 8601. Les horodatages Unix nécessitent une unité explicite dans `--mapping`.
 
 ```csv
 timestamp,open,high,low,close,volume
@@ -64,6 +80,7 @@ Ces deux lignes illustrent le format. La configuration initiale nécessite au mo
 
 | Profil | Taille initiale | Comment l'adapter |
 |---|---:|---|
+| `generic` (par défaut) | 1 unité | `QUOTE` désigne la devise de cotation à préciser. Les valeurs sont illustratives. |
 | `equity` | 100 titres | Prix ajustés ou politique explicite de gestion des opérations sur titres |
 | `crypto` | 0,01 unité | Frais en points de base, taille minimale, devise de cotation |
 | `fx` | 10 000 unités | Taille du tick et P&L en devise de cotation, sans conversion automatique |

@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Plan, template
-from .data import audit, day_edges, read_file
+from .data import audit, day_edges, normalize, read_file
 from .report import export
 from .research import final_test, research, schedule
 
@@ -39,17 +39,20 @@ def write(path, obj):
     path.write_text(encode(obj) + "\n", encoding="utf-8")
 
 
-def init(folder, symbol, profile):
+def init(folder, symbol, profile="generic", *, instrument=None):
+    text = template(symbol, profile, instrument=instrument)
+    Plan.parse(text)
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "plan.toml").open("x", encoding="utf-8") as f:
-        f.write(template(symbol, profile))
+        f.write(text)
 
 
-def prepare(folder, bars, source):
+def prepare(folder, bars, source="DataFrame"):
     plan = Plan.load(folder)
     key = folder / "snapshot"
     if key.exists():
         raise ValueError("Instantané déjà créé. Utiliser une nouvelle étude.")
+    bars = normalize(bars, plan)
     days, edges = day_edges(bars)
     if len(days) <= plan.test_days:
         raise ValueError("Historique plus court que la réserve finale")

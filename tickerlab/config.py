@@ -7,30 +7,38 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-# quantity, multiplier, tick, ticks per side, fee per unit per side, bps per side, shorts
-PROFILES = {
-    "equity": (100, 1, 0.01, 1, 0.005, 0, False),
-    "crypto": (0.01, 1, 0.01, 1, 0, 10, False),
-    "fx": (10000, 1, 0.00001, 5, 0, 0, True),
-    "future": (1, 1, 0.01, 1, 2, 0, True),
-    "nq": (1, 20, 0.25, 2, 2, 0, True),
-}
+from .presets import PROFILES
 
 
-def template(symbol: str, profile: str) -> str:
+def template(symbol: str, profile: str = "generic", *, instrument=None) -> str:
+    if profile not in PROFILES:
+        raise ValueError("Préréglage inconnu. Utiliser --instrument pour une fiche personnalisée.")
     q, point, tick, slip, fee, bps, short = PROFILES[profile]
+    values = {
+        "currency": "QUOTE" if profile == "generic" else "USD",
+        "timezone": "UTC",
+        "quantity": q,
+        "point_value": point,
+        "tick_size": tick,
+        "slippage_ticks": slip,
+        "commission": fee,
+        "fee_bps": bps,
+        "allow_short": short,
+    }
+    if instrument is not None:
+        supplied = tomllib.loads(Path(instrument).read_text(encoding="utf-8-sig"))
+        if not supplied or supplied.keys() - values.keys():
+            raise ValueError("Fiche vide ou champs hors spécifications de l'instrument")
+        values.update(supplied)
+    spec = "\n".join(
+        f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in values.items()
+    )
     return f"""# Hypothèses de départ à vérifier pour ce marché et ce courtier.
-symbol = {json.dumps(symbol)}
+symbol = {json.dumps(symbol, ensure_ascii=False)}
 profile = "{profile}"
-currency = "USD"
-timezone = "UTC"  # dates naïves et regroupement par jour civil
-quantity = {q}
-point_value = {point}
-tick_size = {tick}
-slippage_ticks = {slip}
-commission = {fee}  # par unité et par côté
-fee_bps = {bps}  # points de base du notionnel par côté
-allow_short = {str(short).lower()}
+# Devise de cotation, fuseau de regroupement et coûts par côté.
+# Commission par unité, fee_bps en points de base du notionnel.
+{spec}
 
 # Jours observés. Le test final porte sur un seul horizon.
 train_days = 504
@@ -78,7 +86,12 @@ class Plan:
 
     @classmethod
     def load(cls, folder: Path):
-        raw = tomllib.loads((folder / "plan.toml").read_text(encoding="utf-8-sig"))
+        return cls.parse((folder / "plan.toml").read_text(encoding="utf-8-sig"))
+
+    @classmethod
+    def parse(cls, text):
+        raw = tomllib.loads(text)
+        raw.setdefault("profile", "generic")
         diff = set(raw) ^ {f.name for f in fields(cls)}
         if diff:
             raise ValueError(f"Clés manquantes ou inconnues dans plan.toml : {sorted(diff)}")
@@ -93,8 +106,8 @@ class Plan:
             val = getattr(self, key)
             if not isinstance(val, str) or not val.strip() or val.strip() != val:
                 raise ValueError(f"Champ invalide : {key}")
-        if self.profile not in PROFILES or type(self.allow_short) is not bool:
-            raise ValueError("Profil ou allow_short invalide")
+        if type(self.allow_short) is not bool:
+            raise ValueError("allow_short doit être un booléen")
         try:
             ZoneInfo(self.timezone)
         except ZoneInfoNotFoundError as e:

@@ -21,6 +21,8 @@ Ces vérifications ne détectent pas tous les secrets. Un hook reste local et pe
 
 ## Intégration continue
 
+Une extension Python installée s'exécute avec les droits de ton compte. Vérifie sa provenance et son code avant toute utilisation. La commande `sources` liste les points d'entrée sans charger leur code. Les fichiers de configuration TOML décrivent des données, sans import de module. Ne mets aucun identifiant privé dans un nom de source ou de ticker. Configure les clés d'une API dans le gestionnaire de secrets de son client.
+
 La CI s'exécute sur les demandes de fusion, les envois sur main et les lancements manuels. Les actions sont référencées par empreinte de commit. Le jeton GitHub dispose de la lecture du contenu et les identifiants Git ne sont pas conservés après le checkout. Aucun secret utilisateur ni historique de marché n'est requis.
 
 Le premier travail contrôle les fichiers suivis et lance Gitleaks sur l'historique accessible depuis le commit. Les suivants testent Python 3.11, 3.13 et 3.14 avec `uv.lock`, vérifient le formatage, exécutent la démo synthétique et inspectent le contenu du paquet Python. Aucun résultat de recherche n'est mis en ligne comme artefact. La CI intervient **après** réception du code par GitHub.
